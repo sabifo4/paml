@@ -64,13 +64,13 @@ jobs:
       # Install some dependencies that are required during the tests
       - name: Install test dependencies
         run: python -m pip install --upgrade pip pytest pandas numpy
-      - name: Run tests on Linux/UNIX
+      - name: Run tests for MCMCtree on Linux/UNIX
         if: ${{ startsWith(matrix.os, 'ubuntu') || startsWith(matrix.os, 'macos') }}
         shell: bash
         run: |
           cd test
           python -m pytest -v
-      - name: Run tests on Windows
+      - name: Run tests for MCMCtree on Windows
         if: ${{ startsWith(matrix.os, 'windows') }}
         shell: cmd
         run: |
