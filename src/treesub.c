@@ -2601,16 +2601,17 @@ int SetAncestor()
 
    /* PrintTree(0); */
 
-   for (is = 0; is < com.ns; is++) for (js = 0; js < is; js++) {
-      it = is * (is - 1) / 2 + js;
-      ancestor[it] = -1;
-      for (a1 = is; a1 != -1; a1 = nodes[a1].father) {
-         for (a2 = js; a2 != -1; a2 = nodes[a2].father)
-            if (a1 == a2) { ancestor[it] = a1; break; }
-         if (ancestor[it] != -1) break;
+   for (is = 0; is < com.ns; is++)
+      for (js = 0; js < is; js++) {
+         it = is * (is - 1) / 2 + js;
+         ancestor[it] = -1;
+         for (a1 = is; a1 != -1; a1 = nodes[a1].father) {
+            for (a2 = js; a2 != -1; a2 = nodes[a2].father)
+               if (a1 == a2) { ancestor[it] = a1; break; }
+            if (ancestor[it] != -1) break;
+         }
+         if (ancestor[it] == -1) zerror("no ancestor");
       }
-      if (ancestor[it] == -1) zerror("no ancestor");
-   }
    return(0);
 }
 
@@ -6560,8 +6561,8 @@ int AncestralMarginal(FILE* fout, double x[], double fhsiteAnc[], double Sir[])
 
    ListAncestSeq(fout, zanc);
    fprintf(fout, "\n\nOverall accuracy of the %d ancestral sequences:", nid);
-   matout2(fout, pMAPnode, 1, nid, 9, 5);  fputs("for a site.\n", fout);
-   matout2(fout, pMAPnodeA, 1, nid, 9, 5); fputs("for the sequence.\n", fout);
+   matout2(fout, pMAPnode, 1, nid, 9, 5, 0);  fputs("for a site.\n", fout);
+   matout2(fout, pMAPnodeA, 1, nid, 9, 5, 0); fputs("for the sequence.\n", fout);
 
    /* best amino acid sequences from codonml */
 #ifdef CODEML
@@ -7336,7 +7337,7 @@ int lfunRates(FILE* fout, double x[], int np)
 
    if (com.rho) {
       fprintf(fout, "\nTransition prob matrix over sites");
-      matout2(fout, com.MK, com.ncatG, com.ncatG, 8, 4);
+      matout2(fout, com.MK, com.ncatG, com.ncatG, 8, 4, 0);
    }
 
    if ((fhsite = (double*)malloc(com.npatt * sizeof(double))) == NULL) zerror("oom fhsite");
@@ -7782,7 +7783,7 @@ double lfun(double x[], int np)
          if (fh <= 0) {
             if (fh < -1e-5 && noisy) {
                printf("\nfh = %.6f negative\n", fh);
-               exit(-1);
+               /*exit(-1);*/
             }
             if (!FPE) {
                FPE = 1;  matout(F0, x, 1, np);
@@ -9368,7 +9369,7 @@ int UseLocus(int locus, int copycondP, int setmodel, int setSeqName)
 
 #endif
       if (com.alpha)
-         DiscreteGamma(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, DGammaUseMedian);
+         ASRV_get_rf(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, ASRV_method);
 
       com.NnodeScale = data.NnodeScale[locus];
       com.nodeScale = data.nodeScale[locus];
@@ -10110,7 +10111,7 @@ void DatingHeteroData(FILE* fout)
     */
    char timestr[64];
    int i, j, k, s, np, locus;
-   double x[NS * 6], xb[NS * 6][2], lnL, e = 1e-7, * var = NULL, det;
+   double x[NS * 6], xb[NS * 6][2], lnL, e = 1e-7, * var = NULL, logdet, signdet;
    int nbrate = 4;
    size_t maxnpML, maxnpADRS;
 
@@ -10193,7 +10194,7 @@ void DatingHeteroData(FILE* fout)
       if (np > 100 || (com.seqtype && np > 20)) puts("Calculating SE's");
       var = com.space + np;
       Hessian(np, x, lnL, com.space, var, lnLfunHeteroData, var + np * np);
-      matinv(var, np, np, &det, var + np * np);
+      matinv(var, np, np, &logdet, &signdet, var + np * np);
    }
    nodes = nodes_t; 
    copy_from_Sptree(&stree, nodes);
@@ -10209,7 +10210,7 @@ void DatingHeteroData(FILE* fout)
       fprintf(fout, "SEs for parameters:\n");
       for (i = 0; i < np; i++) fprintf(fout, " %9.5f", (var[i * np + i] > 0. ? sqrt(var[i * np + i]) : -1));
       fprintf(fout, "\n");
-      if (com.getSE == 2) matout2(fout, var, np, np, 15, 10);
+      if (com.getSE == 2) matout2(fout, var, np, np, 15, 10, 0);
    }
 
    fprintf(fout, "\nTree with node ages for TreeView\n");

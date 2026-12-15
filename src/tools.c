@@ -8,6 +8,13 @@
 #include <gsl/gsl_linalg.h>
 #endif
 
+
+int noisy = 0, Iround = 0, NFunCall = 0, NEigenQ, NPMatUVRoot;
+double SIZEp = 0;
+int ASRV_method = 0;  /* 0: DGmean; 1: DGmedian; 2: Gauss-Legendre; 3: Lloyd-Max;  */
+char* ASRV_str_opt[] = { "DG-mean", "DG-median", "DG-GL", "DG-star" };
+char* ASRV_strings[] = { "discrete-gamma-mean", "discrete-gamma-median", "Gaussian-Legendre", "DG-star" };
+
 /************************
              sequences
 *************************/
@@ -84,9 +91,6 @@ int GeneticCode[][64] =
 };                                         /* GeneticCode[icode][#codon] */
 
 
-
-int noisy = 0, Iround = 0, NFunCall = 0, NEigenQ, NPMatUVRoot;
-double SIZEp = 0;
 
 int blankline(char *str)
 {
@@ -708,7 +712,7 @@ int Rates4Sites(double rates[], double alpha, int ncatG, int ls, int cdf, double
    }
    else {
       if (K > 1) {
-         DiscreteGamma(freqK, rK, alpha, alpha, K, DGammaUseMedian);
+         ASRV_get_rf(freqK, rK, alpha, alpha, K, ASRV_method);
 
          MultiNomialAliasSetTable(K, freqK, Falias, Lalias, space + 5 * K);
          MultiNomialAlias(ls, K, Falias, Lalias, counts);
@@ -919,7 +923,7 @@ int QtoPi(double Q[], double pi[], int n, double space[])
       space[] is of size n*(n+1).
    */
    int i, j;
-   double *T = space, det;      /* T[n*(n+1)]  */
+   double *T = space, logdet, signdet;      /* T[n*(n+1)]  */
 
    for (i = 0; i < n + 1; i++) T[i] = 1;
    for (i = 1; i < n; i++) {
@@ -927,7 +931,7 @@ int QtoPi(double Q[], double pi[], int n, double space[])
          T[i*(n + 1) + j] = Q[j*n + i];     /* transpose */
       T[i*(n + 1) + n] = 0.;
    }
-   matinv(T, n, n + 1, &det, pi);
+   matinv(T, n, n + 1, &logdet, &signdet, pi);
    for (i = 0; i < n; i++)
       pi[i] = T[i*(n + 1) + n];
    return (0);
@@ -940,7 +944,7 @@ int PtoPi(double P[], double pi[], int n, double space[])
       space[] is of size n*(n+1).
    */
    int i, j;
-   double *T = space, det;      /* T[n*(n+1)]  */
+   double *T = space, logdet, signdet;      /* T[n*(n+1)]  */
 
    for (i = 0; i < n + 1; i++) T[i] = 1;
    for (i = 1; i < n; i++) {
@@ -948,7 +952,7 @@ int PtoPi(double P[], double pi[], int n, double space[])
          T[i*(n + 1) + j] = P[j*n + i] - (double)(i == j);     /* transpose */
       T[i*(n + 1) + n] = 0;
    }
-   matinv(T, n, n + 1, &det, pi);
+   matinv(T, n, n + 1, &logdet, &signdet, pi);
    for (i = 0; i < n; i++) pi[i] = T[i*(n + 1) + n];
    return (0);
 }
@@ -1512,10 +1516,10 @@ int ResetStepLengths(FILE *fout, double Pjump[], double steps[], int nsteps)
 
    if (noisy >= 3) {
       printf("\n(nsteps = %d)\nCurrent Pjump: ", nsteps);
-      for (j = 0; j < nsteps; j++)
+      for (j = 0; j < min2(10,nsteps); j++)
          printf(" %8.5f", Pjump[j]);
       printf("\nCurrent steps: ");
-      for (j = 0; j < nsteps; j++)
+      for (j = 0; j < min2(10,nsteps); j++)
          printf(" %8.5f", steps[j]);
    }
    if (fout) {
@@ -1544,7 +1548,7 @@ int ResetStepLengths(FILE *fout, double Pjump[], double steps[], int nsteps)
 
    if (noisy >= 3) {
       printf("\nNew     steps: ");
-      for (j = 0; j < nsteps; j++)
+      for (j = 0; j < min2(10,nsteps); j++)
          printf(" %8.5f", steps[j]);
       printf("\n\n");
    }
@@ -1619,13 +1623,13 @@ int rndNp(double x[], int n, int p, double mx[], double cholesky[])
          if (i < p - 1)
             z[i++] = v * s;
       }
-      /* matout2(stdout, x + ir * p, 1, p, 16, 9); */
+      /* matout2(stdout, x + ir * p, 1, p, 16, 9, 0); */
       for (i = p - 1; i >= 0; i--) {
          for (j = 0, s = mx[i]; j <= i; j++)
             s += cholesky[i * p + j] * z[j];
          z[i] = s;
       }
-      /* matout2(stdout, x + ir * p, 1, p, 16, 9); */
+      /* matout2(stdout, x + ir * p, 1, p, 16, 9, 0); */
    }
    return (0);
 }
@@ -2395,7 +2399,7 @@ double PDFGamma(double x, double a, double b)
    /* gamma density: mean=a/b; var=a/b^2
    */
    if (x <= 0 || a <= 0 || b <= 0) {
-      printf("x=%.6f a=%.6f b=%.6f", x, a, b);
+      printf("x=%.6g a=%.6f b=%.6f", x, a, b);
       zerror("x a b outside range in logPDFGamma()");
    }
    if (a > 1000)
@@ -2408,7 +2412,7 @@ double logPDFGamma(double x, double a, double b)
    /* gamma density: mean=a/b; var=a/b^2
    */
    if (x <= 0 || a <= 0 || b <= 0) {
-      printf("x=%.6f a=%.6f b=%.6f", x, a, b);
+      printf("x=%.6g a=%.6f b=%.6f", x, a, b);
       zerror("x a b outside range in logPDFGamma()");
    }
    return a * log(b) - lgamma(a) + (a - 1) * log(x) - b * x;
@@ -2416,9 +2420,9 @@ double logPDFGamma(double x, double a, double b)
 
 double logPDFGammaRatio(double xnew, double x, double a, double b)
 {
-   /* This calculates the log of prior ratio when x has a gamma prior G(x; a, b) with mean a/b
-      and x is updated from xold to xnew.
-   */
+/* This calculates the log of prior ratio when x has a gamma prior G(x; a, b) with mean a/b
+   and x is updated from xold to xnew.
+*/
    return (a - 1)*log(xnew / x) - b*(xnew - x);
 }
 
@@ -2598,34 +2602,303 @@ int DiscreteBeta(double freq[], double x[], double p, double q, int K, int UseMe
    return (0);
 }
 
-int DiscreteGamma(double freqK[], double rK[], double alpha, double beta, int K, int UseMedian)
+int ASRV_get_rf(double freqK[], double rK[], double alpha, double beta, int K, int ASRV_method)
+{
+   if (ASRV_method < DGmean || ASRV_method > LM) zerror("Invalid ASRV_method");
+   if (ASRV_method == DGmean || ASRV_method == DGmedian)    /*  dG-mean or dG-median */
+      ASRV_get_rf_dG(freqK, rK, alpha, beta, K, ASRV_method);
+   else if (ASRV_method == GL)   /* GL: Gaussian quadrature */
+      ASRV_get_rf_GL(freqK, rK, alpha, beta, K);
+   else if (ASRV_method == LM)   /* LM: Lloyd-Max */
+      ASRV_get_rf_LM(freqK, rK, alpha, beta, K);
+
+   return (0);
+}
+
+int ASRV_get_rf_dG (double freqK[], double rK[], double alpha, double beta, int K, int ASRV_method)
 {
    /* discretization of G(alpha, beta) with equal proportions in each category.
    */
    int i;
    double t, mean = alpha / beta, lnga1;
 
-   if (UseMedian) {   /* median */
-      for (i = 0; i < K; i++) rK[i] = QuantileGamma((i*2. + 1) / (2.*K), alpha, beta);
-      for (i = 0, t = 0; i < K; i++) t += rK[i];
-      for (i = 0; i < K; i++) rK[i] *= mean*K / t;   /* rescale so that the mean is alpha/beta. */
-   }
-   else {            /* mean */
+   if (ASRV_method == DGmean) {      /* mean */
       lnga1 = lgamma(alpha + 1);
       for (i = 0; i < K - 1; i++) /* cutting points, Eq. 9 */
          freqK[i] = QuantileGamma((i + 1.0) / K, alpha, beta);
       for (i = 0; i < K - 1; i++) /* Eq. 10 */
          freqK[i] = IncompleteGamma(freqK[i] * beta, alpha + 1, lnga1);
-      rK[0] = freqK[0] * mean*K;
-      for (i = 1; i < K - 1; i++)  rK[i] = (freqK[i] - freqK[i - 1])*mean*K;
-      rK[K - 1] = (1 - freqK[K - 2])*mean*K;
+      rK[0] = freqK[0] * mean * K;
+      for (i = 1; i < K - 1; i++)  rK[i] = (freqK[i] - freqK[i - 1]) * mean * K;
+      rK[K - 1] = (1 - freqK[K - 2]) * mean * K;
    }
+   else if (ASRV_method == DGmedian) { /* median */
+      for (i = 0; i < K; i++) rK[i] = QuantileGamma((i * 2. + 1) / (2. * K), alpha, beta);
+      for (i = 0, t = 0; i < K; i++) t += rK[i];
+      for (i = 0; i < K; i++) rK[i] *= mean * K / t;   /* rescale so that the mean is alpha/beta. */
+   }
+   else
+      zerror("wrong ASRV_method in ASRV_get_rf_dG()");
 
    for (i = 0; i < K; i++) freqK[i] = 1.0 / K;
 
    return (0);
 }
 
+
+int ASRV_get_rf_GL(double freqK[], double rK[], double alpha, double beta, int K)
+{
+/* Gaussian-Legendre quadrature calculation to integral.
+      K:          Number of points (has to be 4, 8, 16, etc.).
+   Outputs:
+      freqK[i]   Weight for point i.  
+      rK[i]      Rate or point for bin i.  
+   Transform:  x = (exp(r) - 3)/(exp(r) + 1)
+               r = log((3+y)/(1-y))  (inverse transformation)
+               ### i think the jacobian can be absorbed into the weight
+*/
+   int i, iGL;
+   const double *xGL = NULL, *wGL = NULL;  /* Gauss-Legendre quadrature points */
+   double w, y, sign, jacobian;
+   int debug = (K<32);
+
+   assert((K & K-1) == 0);  /* K must be power of 2 */
+   GaussLegendreRule(&xGL, &wGL, K);
+
+   for (i = 0; i < K; i++) {
+      if (i < K/2) { iGL = K/ 2 - 1 - i;  sign = -1; }
+      else         { iGL = i - K/ 2;      sign = 1; }
+      y = sign * xGL[iGL];
+      w = wGL[iGL];
+
+      rK[i] = log((3 + y) / (1 - y));
+      jacobian = 4.0 / (3 - 2 * y - y * y);
+      freqK[i] = w * PDFGamma(rK[i], alpha, beta);
+      freqK[i] *= jacobian;
+   }
+
+   if (debug) {
+      printf("\nASRV_get_rf_GL (alpha = %9.6f): ", alpha);
+      printf("\nr: "); for (i = 0; i < K; i++) printf("%9.6f ", rK[i]);
+      printf("\nw: "); for (i = 0; i < K; i++) printf("%9.6f ", freqK[i]);
+   }
+
+   if (debug) {
+      double s = 0;
+      for (i = 0; i < K; i++)
+         s += freqK[i];
+      printf("\n1 = %9.6f\n", s);
+   }
+   //exit(0);
+   return (0);
+}
+
+int ASRV_get_rf_GL2(double freqK[], double rK[], double alpha, double beta, int K) 
+{
+/* Gaussian-Laguerre quadrature.
+*  This is incorrect in general as the points weights assume alpha-1=1.  
+*  see Mayrose et al. (2005), p.ii158.
+*/
+   const double* xGL = NULL;
+   const double* wGL = NULL;
+   double gammaf;
+
+   printf("\athis is not working yet\n");
+   assert(K > 0 && K % 5 == 0);
+   assert(fabs(alpha - 2.0) < 1e-6);
+   GaussLaguerreRule(&xGL, &wGL, K);
+   gammaf = exp(lgamma(alpha));
+   for (int i = 0; i < K; i++) {
+      rK[i] = xGL[i] / beta;
+      freqK[i] = wGL[i]/gammaf;
+   }
+   return 0;
+}
+
+int ASRV_get_rf_LM(double freqK[], double rK[], double alpha, double beta, int K)
+{
+   /*
+      Lloyd-Max discretization of a Gamma distribution G(alpha, beta).
+
+      This function has the same argument format as PAML's original
+      DiscreteGamma() function, but it produces a Lloyd-Max discretization
+      instead of forcing all bins to have equal probability.
+
+      Inputs:
+         alpha      Shape parameter of the Gamma distribution.
+         beta       Rate parameter of the Gamma distribution.
+                    With this parameterization, the mean is alpha / beta.
+         K          Number of discrete categories/bins.
+         UseMedian  Retained only for compatibility with the original
+                    DiscreteGamma() call format.  It is ignored here.
+
+      Outputs:
+         freqK[i]   Probability mass in Lloyd-Max bin i.
+                    These probabilities are generally not equal.
+         rK[i]      Representative rate for bin i.  In Lloyd-Max, this is
+                    the conditional mean/centroid of the Gamma distribution
+                    within that bin.
+
+      External functions/macros assumed to be available elsewhere:
+         QuantileGamma(prob, alpha, beta)
+         IncompleteGamma(x, alpha, ln_gamma_alpha)
+         malloc(), free(), fabs(), lgamma()
+
+   */
+
+   int i, iter;
+
+   const int max_iter = 200;   /* Maximum number of Lloyd-Max iterations */
+   const double tol = 1e-12;   /* Relative convergence tolerance for changes in rK[] */
+   const double tiny = 1e-300;   /* small positive value used to avoid division by zero/underflow problems */
+
+   double mean = alpha / beta;
+   double lnga = lgamma(alpha);
+   double lnga1 = lgamma(alpha + 1.0);
+   double max_change, oldr, denom, rel_change;
+   double Fa0, Fa1, Ga0, Ga1, mass, moment_mass;      /* Fa0 and Fa1 are Gamma CDF values with shape alpha at the lower and
+                                                         upper bin boundaries.  Ga0 and Ga1 are corresponding CDF values for
+                                                         a Gamma distribution with shape alpha + 1.  The alpha + 1 terms are
+                                                         used to compute the first moment inside a bin. */
+   double* bound;   /* Boundary array of length K + 1.  Do not explicitly store infinity in bound[K].
+                       For the final bin, the upper CDF values are set directly to 1.0. */
+
+   bound = (double*)malloc((K + 1) * sizeof(double));   /* temporary storage for bin boundaries */
+   if (bound == 0) return (-1);
+
+   /*
+      Initialization step.
+
+      Lloyd-Max needs an initial ordered set of representative values.  Here we
+      use the points suggested in sect. 7.5.1 of https://doi.org/10.64898/2026.10.30.763052:
+
+         p_i = (i + 1) / (K + 1)
+         rK[i] = Gamma( (alpha+1) / 3 , alpha / 3 ) quantile at p_i
+
+      These are not the final Lloyd-Max representatives.  They are just a simple,
+      stable, ordered starting point for the iteration.
+   */
+   if (K == 1)
+      rK[0] = 1.0;
+   else
+      for (i = 0; i < K; i++)
+         rK[i] = QuantileGamma((i + 1.0) / (K + 1.0), (alpha + 1.0) / 3.0, alpha / 3.0);
+
+   /* Main Lloyd-Max iteration. */
+   for (iter = 0; iter < max_iter; iter++) {
+
+      /*
+         Step 1: compute decision boundaries from current representatives.
+
+         For log-mean Lloyd-Max quantization, the boundary between two
+         adjacent representatives is their logarithmic mean.
+
+         The Gamma distribution has support [0, infinity), so the first lower
+         boundary is 0.  The final upper boundary is infinity, handled later
+         by using CDF value 1.0 for the last bin.
+      */
+      bound[0] = 0.0;
+      for (i = 1; i < K; i++)
+         bound[i] = (rK[i - 1] - rK[i]) / (log(rK[i - 1]) - log(rK[i]));
+
+      /* Track the largest relative change in any representative during this
+         iteration.  This is used as the convergence criterion. */
+      max_change = 0.0;
+
+      /*
+         Step 2: update each bin probability and representative value.
+
+         For bin i with lower boundary a and upper boundary b:
+
+            freqK[i] = P(a <= X < b)
+                     = F_alpha(b) - F_alpha(a)
+
+         The conditional mean is:
+
+            rK[i] = E[X | a <= X < b]
+
+         For Gamma(alpha, beta), the partial first moment over [a,b] is:
+
+            E[X ; a <= X < b]
+              = (alpha / beta) * [F_{alpha+1}(b) - F_{alpha+1}(a)]
+
+         Therefore:
+
+            rK[i] = (alpha / beta)
+                    * [F_{alpha+1}(b) - F_{alpha+1}(a)]
+                    / [F_alpha(b) - F_alpha(a)]
+      */
+      for (i = 0; i < K; i++) {
+
+         /* Save previous representative so we can measure convergence after
+            updating rK[i]. */
+         oldr = rK[i];
+
+         /* Lower-bound CDF values.
+
+            For the first bin, the lower boundary is 0.  The Gamma CDF at 0 is
+            0 for positive alpha, so both CDF values are exactly 0. */
+         if (i == 0) {
+            Fa0 = 0.0;
+            Ga0 = 0.0;
+         }
+         else {
+            /* IncompleteGamma() expects the argument beta*x for a Gamma
+               distribution with rate beta. */
+            Fa0 = IncompleteGamma(bound[i] * beta, alpha, lnga);
+            Ga0 = IncompleteGamma(bound[i] * beta, alpha + 1.0, lnga1);
+         }
+
+         /* Upper-bound CDF values.
+
+            For the final bin, the upper boundary is infinity.  The CDF at
+            infinity is 1, so we use 1.0 directly rather than storing infinity
+            or calling IncompleteGamma() with an infinite argument. */
+         if (i == K - 1) {
+            Fa1 = 1.0;
+            Ga1 = 1.0;
+         }
+         else {
+            Fa1 = IncompleteGamma(bound[i + 1] * beta, alpha, lnga);
+            Ga1 = IncompleteGamma(bound[i + 1] * beta, alpha + 1.0, lnga1);
+         }
+
+         /* Probability mass in the current Lloyd-Max bin. */
+         mass = Fa1 - Fa0;
+
+         /* Corresponding alpha+1 CDF difference, used for the partial first
+            moment in this bin. */
+         moment_mass = Ga1 - Ga0;
+
+         /* Store the bin probability in the output frequency array. */
+         freqK[i] = mass;
+
+         /* Update representative rate to the conditional mean in the bin.
+
+            If mass is effectively zero, leave rK[i] unchanged to avoid
+            division by zero.  This should rarely occur for ordinary K and
+            well-behaved alpha/beta values. */
+         if (mass > tiny)
+            rK[i] = mean * moment_mass / mass;
+
+         /* Measure relative change in this representative.  If oldr is too
+            close to zero, use 1.0 as the denominator. */
+         denom = fabs(oldr);
+         if (denom < tiny) denom = 1.0;
+         rel_change = fabs(rK[i] - oldr) / denom;
+
+         /* Keep the largest relative change across all bins. */
+         if (rel_change > max_change) max_change = rel_change;
+      }
+
+      /* Stop if all representative rates changed by less than the tolerance. */
+      if (max_change < tol) break;
+   }
+
+   free(bound);   /* Release temporary storage */
+
+   return (0);
+}
 
 int AutodGamma(double M[], double freqK[], double rK[], double *rho1, double alpha, double rho, int K)
 {
@@ -2662,7 +2935,7 @@ int AutodGamma(double M[], double freqK[], double rK[], double *rho1, double alp
       }
    }
 
-   DiscreteGamma(freqK, rK, alpha, alpha, K, DGammaUseMedian);
+   ASRV_get_rf(freqK, rK, alpha, alpha, K, ASRV_method);
 
    for (i = 0, v1 = *rho1 = 0; i < K; i++) {
       v1 += rK[i] * rK[i] * freqK[i];
@@ -4369,8 +4642,8 @@ double NIntegrateGaussLegendre(double(*fun)(double x), double a, double b, int n
    const double *x = NULL, *w = NULL;
    double s = 0, t;
 
-   if (npoints % 2 != 0)
-      zerror("this assumes even number of points.");
+   if (npoints & npoints-1)
+      zerror("this assumes the number of points to be a power of 2.");
    GaussLegendreRule(&x, &w, npoints);
 
    /* x changes monotonically from a to b. */
@@ -4681,10 +4954,10 @@ int BinomialK(double alpha, int n, double C[], double S[])
       C[i] = 0;  S[i] = 0;
    }
    /*
-   matout2(F0, C, n / 10, 10, 9, 1);
-   matout2(F0, S, n / 10, 10, 9, 1);
+   matout2(F0, C, n / 10, 10, 9, 1, 0);
+   matout2(F0, S, n / 10, 10, 9, 1, 0);
    for (i = 0; i <= n; i++) C[i] *= exp(S[i]);
-   matout2(F0, C, n / 10, 10, 9, 1);
+   matout2(F0, C, n / 10, 10, 9, 1, 0);
    */
    return(0);
 }
@@ -4767,12 +5040,17 @@ int matout(FILE *fout, double x[], int n, int m)
    return (0);
 }
 
-int matout2(FILE * fout, double x[], int n, int m, int wid, int deci)
+int matout2(FILE * fout, double x[], int n, int m, int wid, int deci, int lower)
 {
-   int i, j;
+/* matrix x[n*m]
+*/
+   int i, j, mj=m;
+   if (lower && n != m) zerror("matout2(), lower for square matrix only");
    fprintf(fout, "\n");
    for (i = 0; i < n; i++) {
-      for (j = 0; j < m; j++)
+      if (lower == 1) mj = i + 1;
+      else if (lower == 2) mj = i;
+      for (j = 0; j < mj; j++)
          fprintf(fout, " %*.*f", wid - 1, deci, x[i*m + j]);
       fprintf(fout, "\n");
    }
@@ -4800,58 +5078,60 @@ int mattransp2(double x[], double y[], int n, int m)
    return (0);
 }
 
-int matinv(double x[], int n, int m, double *det, double space[])
+
+int matinv(double x[], int n, int m, double* logdet, double* signdet, double space[])
 {
-/* x[n*m]  ... m>=n
-*  This solves the linear system of equations A y = b by placing [A b] in the same matrix 
-*  of n*m.  The same transformation converts A into A^-1, and b into A^-1 b (which are the roots).
-*  The function returns the inverse A^-1 in the square matrix x[n*n], and the roots in the last 
-*  m - n columns.
-*  The determinant |A| is returned in det.  Check that the sign is correct.
-*/
+   /* x[n*m]  ... m>=n
+   *  This solves the linear system of equations A y = b by placing [A b] in the same matrix
+   *  of n*m.  The same transformation converts A into A^-1, and b into A^-1 b (which are the roots).
+   *  The function returns the inverse A^-1 in the square matrix x[n*n], and the roots in the last
+   *  m - n columns.
+   *  The determinant |A| is returned in det.  Check that the sign is correct.
+   */
    int i, j, k;
-   int *irow = (int*)space;
+   int* irow = (int*)space;
    double e = 1e-300, t, t1, xmax;
-   
-   *det = 1;
+
+   *signdet = 1;  *logdet = 0;
    for (i = 0; i < n; i++) irow[i] = i;
 
    for (i = 0; i < n; i++) {
-      xmax = fabs(x[i*m + i]);
+      xmax = fabs(x[i * m + i]);
       for (j = i + 1; j < n; j++) {
          if (xmax < fabs(x[j * m + i])) {
             xmax = fabs(x[j * m + i]);  irow[i] = j;
          }
       }
-      *det *= x[irow[i] * m + i];
+      if (x[irow[i] * m + i] < 0) *signdet *= -1;
+      *logdet += log(fabs(x[irow[i] * m + i]));
       if (xmax < e) {
          printf("\nxmax = %.4e close to zero at %3d!\t\n", xmax, i + 1);
          exit(-1);
       }
       if (irow[i] != i) {
          for (j = 0; j < m; j++) {
-            t = x[i*m + j];
-            x[i*m + j] = x[irow[i] * m + j];
+            t = x[i * m + j];
+            x[i * m + j] = x[irow[i] * m + j];
             x[irow[i] * m + j] = t;
          }
       }
-      t = 1. / x[i*m + i];
+      t = 1. / x[i * m + i];
       for (j = 0; j < n; j++) {
          if (j == i) continue;
-         t1 = t*x[j*m + i];
+         t1 = t * x[j * m + i];
          for (k = 0; k < m; k++)  x[j * m + k] -= t1 * x[i * m + k];
-         x[j*m + i] = -t1;
+         x[j * m + i] = -t1;
       }
-      for (j = 0; j < m; j++)   x[i*m + j] *= t;
-      x[i*m + i] = t;
+      for (j = 0; j < m; j++)   x[i * m + j] *= t;
+      x[i * m + i] = t;
    }                            /* for(i) */
    for (i = n - 1; i >= 0; i--) {
       if (irow[i] == i) continue;
-      *det = -(*det);
+      *signdet = -(*signdet);
       for (j = 0; j < n; j++) {
-         t = x[j*m + i];
-         x[j*m + i] = x[j*m + irow[i]];
-         x[j*m + irow[i]] = t;
+         t = x[j * m + i];
+         x[j * m + i] = x[j * m + irow[i]];
+         x[j * m + irow[i]] = t;
       }
    }
    return(0);
@@ -5880,14 +6160,22 @@ int DescriptiveStatistics(FILE* fout, char infile[], int nbin, int propternary, 
   fflush(fout);
 
   //return(0);
-   fprintf(fout, "\nCorrelation matrix");
-   for (j = SkipColumns; j < p; j++) {
-      fprintf(fout, "\n%-8s ", varstr[j]);
-      for (k = SkipColumns; k <= j; k++)
-         fprintf(fout, " %8.5f", var[k*p + j] / sqrt(var[j*p + j] * var[k*p + k]));
-   }
-   fprintf(fout, "\n         ");
-   for (j = SkipColumns; j < p; j++) fprintf(fout, " %9s", varstr[j]);
+  fprintf(fout, "\nVariance matrix");
+  for (j = SkipColumns; j < p; j++) {
+     fprintf(fout, "\n%-9s ", varstr[j]);
+     for (k = SkipColumns; k <= j; k++)
+        fprintf(fout, " %9.6f", var[j*p+k]);
+  }
+  fprintf(fout, "\n         ");
+  for (j = SkipColumns; j < p; j++) fprintf(fout, " %9s", varstr[j]);
+  fprintf(fout, "\nCorrelation matrix");
+  for (j = SkipColumns; j < p; j++) {
+     fprintf(fout, "\n%-9s ", varstr[j]);
+     for (k = SkipColumns; k <= j; k++)
+        fprintf(fout, " %9.6f", var[j*p+k] / sqrt(var[j*p+j] * var[k*p+k]));
+  }
+  fprintf(fout, "\n         ");
+  for (j = SkipColumns; j < p; j++) fprintf(fout, " %9s", varstr[j]);
 
    fprintf(fout, "\n\nHistograms and 1-D densities\n");
    for (jj = SkipColumns; jj < p; jj++) {
@@ -6058,7 +6346,7 @@ int nls2(FILE *fout, double *sx, double * x0, int nx,
    double s0 = 0.0, s = 0.0, t;
    double v = 0.0, vmax = 1.0 / e, bigger = 2.5, smaller = 0.75;
    /* v : Marguardt factor, suggested factors in SSL II (1.5,0.5)  */
-   double *x, *g, *p, *C, *J, *y, *space, *space_J, det;
+   double *x, *g, *p, *C, *J, *y, *space, *space_J, logdet, signdet;
 
    sspace = (n*(n + 4 + ny) + ny + 2 * (n + ny)) * sizeof(double);
    if ((space = (double*)malloc(sspace)) == NULL) zerror("oom in nls2");
@@ -6090,7 +6378,7 @@ int nls2(FILE *fout, double *sx, double * x0, int nx,
          C[i*(n + 1) + i] += v*v;
       }
 
-      if (matinv(C, n, n + 1, &det, y + ny) == -1) {
+      if (matinv(C, n, n + 1, &logdet, &signdet, y + ny) == -1) {
          v *= bigger;
          continue;
       }
@@ -6494,7 +6782,7 @@ int Newton(FILE *fout, double *f, double(*fun)(double x[], int n),
    double x0[], double space[], double e, int n)
 {
    int i, j, maxround = 500;
-   double f0 = 1e40, smallv = 1e-10, h, SIZEp, t, *H, *x, *g, *p, *tv, det;
+   double f0 = 1e40, smallv = 1e-10, h, SIZEp, t, *H, *x, *g, *p, *tv, logdet, signdet;
 
    H = space, x = H + n*n;   g = x + n;   p = g + n, tv = p + n;
 
@@ -6510,7 +6798,7 @@ int Newton(FILE *fout, double *f, double(*fun)(double x[], int n),
          *f = (*fun)(x0, n);
          Hessian(n, x0, *f, g, H, fun, tv);
       }
-      matinv(H, n, n, &det, tv);
+      matinv(H, n, n, &logdet, &signdet, tv);
       for (i = 0; i < n; i++) for (j = 0, p[i] = 0; j < n; j++)
         p[i] -= H[i * n + j] * g[j];
 

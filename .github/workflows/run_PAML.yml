@@ -15,6 +15,9 @@ jobs:
   run-paml:
     # Tests to run PAML program rely on programs being successfully compiled
     needs: compile
+    # 261215: temporarily added due to servers not being fully operational
+    if: ${{ !cancelled() }}
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     strategy:
       # Same matrix as in `compile.yml`
       fail-fast: false

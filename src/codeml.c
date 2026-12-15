@@ -36,6 +36,8 @@ extern char BASEs[], AAs[];
 extern int noisy, NFunCall, NEigenQ, NPMatUVRoot, *ancestor, GeneticCode[][64];
 extern double *SeqDistance;
 extern double SS, NN, Sd, Nd; /* kostas, SS=# of syn. sites, NN=# of non-syn. sites, Sd=# of syn. subs., Nd=# of non-syn. subs. as defined in DistanceMatNG86 in treesub.c */
+extern int ASRV_method;
+extern char* ASRV_str_opt[], * ASRV_strings[];
 
 int  Forestry(FILE* fout, FILE* ftree);
 int  GetMemPUVR(int nc, int nUVR);
@@ -289,7 +291,7 @@ int main(int argc, char *argv[])
    mergeSeqs(frst);  exit(0);
    Ina();
    */
-   SetSeed(-1, 0);
+   SetSeed(-1, 1);
 
 #if (DSDN_MC || DSDN_MC_SITES)
    SimulateData2s61();
@@ -595,6 +597,9 @@ int main(int argc, char *argv[])
    free(com.pose);
    for (i = 0; i < com.ns; i++) free(com.z[i]);
 
+   if (com.nalpha <= 1 && com.alpha && ASRV_method)
+      printf("\nASRV model, using algorithm %s\n", ASRV_strings[ASRV_method]);
+
    return (0);
 }
 
@@ -610,7 +615,7 @@ int Forestry(FILE* fout, FILE* ftree)
    int  status = 0, i, j = 0, k, itree, ntree=1, np, iteration = 1;
    int pauptree = 0, haslength;
    double x[NP], xb[NP][2], xcom[NP - NBRANCH], lnL = 0, lnL0 = 0, e = 1e-8, tl = 0, nchange = -1;
-   double *g = NULL, *H = NULL, det;
+   double *g = NULL, *H = NULL, logdet, signdet;
 
    if (com.ndata_trees_opt <= 1) {
       if (com.ndata_trees_opt == 0) rewind(ftree);
@@ -846,7 +851,7 @@ int Forestry(FILE* fout, FILE* ftree)
             }
 
             for (i = 0; i < np * np; i++)  H[i] *= -1;
-            matinv(H, np, np, &det, H + np * np);
+            matinv(H, np, np, &logdet, &signdet, H + np * np);
             fprintf(fout, "SEs for parameters:\n");
             for (i = 0; i < np; i++)
                fprintf(fout, " %8.6f", (H[i * np + i] > 0. ? sqrt(H[i * np + i]) : -1));
@@ -1301,7 +1306,7 @@ void DetailOutput(FILE *fout, double x[], double var[])
       if (!com.fix_alpha)
          fprintf(fout, "\nalpha (gamma, K = %d) = %8.5f", com.ncatG, (com.alpha = x[k++]));
       if (com.nalpha > 1)
-         DiscreteGamma(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, DGammaUseMedian);
+         ASRV_get_rf(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, ASRV_method);
 
       fprintf(fout, "\nrate: "); for (i = 0; i < com.ncatG; i++) fprintf(fout, " %8.5f", com.rK[i]);
       fprintf(fout, "\nfreq: "); for (i = 0; i < com.ncatG; i++) fprintf(fout, " %8.5f", com.freqK[i]);
@@ -1818,7 +1823,18 @@ int GetOptions(char *ctlf)
                }
                break;
             case (30): com.nalpha = (int)t;      break;
-            case (31): com.ncatG = (int)t;       break;
+            case (31): 
+               sscanf(pline + 1, "%d%s", &com.ncatG, str);
+               for (j = 0; j < 4; j++)
+                  if (strstr(ASRV_str_opt[j], str)) {
+                     ASRV_method = j;
+                     break;
+                  }
+               if (j == 4) {
+                  printf("\n%s: Unrecognised dG option found, set to default (dG-mean)...\n", str);
+                  ASRV_method = 0;
+               }
+               break;
             case (32): com.fix_rho = (int)t;     break;
             case (33): com.rho = t;              break;
             case (34): com.bootstrap = (int)t;   break;
@@ -2404,7 +2420,7 @@ int GetInitials(double x[], int* fromfile)
    if (com.rho)
       AutodGamma(com.MK, com.freqK, com.rK, &t, com.alpha, com.rho, com.ncatG);
    else if (com.alpha && com.fix_alpha && !com.NSsites)
-      DiscreteGamma(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, DGammaUseMedian);
+      ASRV_get_rf(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, ASRV_method);
 
    if (com.fix_blength == -1)
       for (i = 0; i < com.np; i++)  x[i] = (i < com.ntime ? .1 + 0.5*rndu() : 0.5 + rndu());
@@ -2450,7 +2466,7 @@ int SetPGene(int igene, int _pi, int _UVRoot, int _alpha, double x[])
    }
    if (_alpha) {
       com.alpha = xcom[com.nrgene + com.nrate + igene];
-      DiscreteGamma(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, DGammaUseMedian);
+      ASRV_get_rf(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, ASRV_method);
    }
    return (0);
 }
@@ -2833,7 +2849,7 @@ int SetParameters(double x[])
    if (!com.fix_alpha && com.NSsites == 0) {
       com.alpha = x[k++];
       if (com.fix_rho)
-         DiscreteGamma(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, DGammaUseMedian);
+         ASRV_get_rf(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, ASRV_method);
    }
    if (!com.fix_rho) {
       com.rho = x[k++];
@@ -4359,7 +4375,8 @@ int PairwiseCodon(FILE *fout, FILE*fds, FILE*fdn, FILE*ft, double space[])
    double x[10] = { .9,1,.5,.5,.5,.5,.3 }, xb[10][2] = { {1e-5,50} };
    double kappab[2] = { .01,999 }, wb[2] = { .001,99 };
    double lnL, e = 1e-7, *var = space + NP, S, dS, dN, mr = 0;
-   double JacobiSN[2 * 3], T1[2 * 3], T2[2 * 3], vSN[2 * 2], dS1, dN1, dS2, dN2, y[3], eh, det;
+   double JacobiSN[2 * 3], T1[2 * 3], T2[2 * 3], vSN[2 * 2], dS1, dN1, dS2, dN2, y[3], eh;
+   double logdet, signdet;
    /* for calculating SEs of dS & dN */
    double dHKY[4], kHKY[4];
 
@@ -4513,7 +4530,7 @@ int PairwiseCodon(FILE *fout, FILE*fds, FILE*fdn, FILE*ft, double space[])
 
          if (np && com.getSE) {
             Hessian(np, x, lnL, space, var, lfun2dSdN, var + np*np);
-            matinv(var, np, np, &det, var + np*np);
+            matinv(var, np, np, &logdet, &signdet, var + np*np);
             fprintf(fout, "SEs for parameters:\n");
             for (k = 0; k < np; k++) fprintf(fout, " %8.5f", (var[k*np + k] > 0. ? sqrt(var[k*np + k]) : -0));
             fprintf(fout, "\n");
@@ -4621,7 +4638,7 @@ int BayesPairwise(int is, int js, double x[], double var[], double maxlogl, int 
    double w_value, t_value, w_weight, t_weight, sign, scalefactor = 0, Qmatrix[64 * 64];
    double z1, z2, logl, logposterior, hvalue, m1, m2, s1, s2, rvalue;
    double bayes_est[7], maxlogP, e = 1e-7, xp[2], kappa[1], pS, pN, sdiff[3] = { 1e-7, 1e-8, 1e-9 };
-   double FL, alpha, u, w_p, Rp[64 * 64], Up[64 * 64], Vp[64 * 64], PMatp[64 * 64], det;
+   double FL, alpha, u, w_p, Rp[64 * 64], Up[64 * 64], Vp[64 * 64], PMatp[64 * 64], logdet, signdet;
    double logl_p, logposterior_p, hvalue_p, qvalue;  //For calculation of P(w>1|x)
    char ch1[] = "E[t]", ch2[] = "E[w]", ch3[] = "SE[t]", ch4[] = "SE[w]";
    char ch5[] = "Cov[t,w]", ch6[] = "Corr[t,w]", ch7[] = "P[w > 1]";
@@ -4688,7 +4705,7 @@ int BayesPairwise(int is, int js, double x[], double var[], double maxlogl, int 
       }//end of if
 
       Small_Diff = x[5];   //Restore the initial value of Small_Diff    
-      matinv(var, 2, 2, &det, var + 2 * 2);
+      matinv(var, 2, 2, &logdet, &signdet, var + 2 * 2);
       x[0] = xp[0]; x[2] = xp[1]; var[1] = var[3];
    }  // end of else
 
@@ -5024,7 +5041,7 @@ double PairwiseAArev(int is, int js)
       for (i = 0, p[19] = 1; i < n - 1; i++) p[i] = x[_nestS + k * 19 + i];
       for (i = 0, t = 0; i < n; i++) t += p[i];
       for (i = 0; i < n; i++) p[i] /= t;
-      matout2(F0, p, 1, n, 7, 4);
+      matout2(F0, p, 1, n, 7, 4, 0);
    }
 
    return (x[_nestS + 19 * 3]);

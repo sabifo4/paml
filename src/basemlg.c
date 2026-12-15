@@ -10,7 +10,7 @@
 
 #include "paml.h"
 
-#define NS          10
+#define NS          9
 #define NTREE       20    
 #define NBRANCH     (NS*2-2)      
 #define NNODE       (NS*2-1) 
@@ -142,7 +142,7 @@ int Forestry(FILE* fout, double space[])
 {
    int i, j, itree, ntree, np;
    int pauptree = 0, haslength, iteration = 1;
-   double x[NP], xb[NP][2], lnL[NTREE] = { 0 }, e = 1e-6, * var = space + NP, det;
+   double x[NP], xb[NP][2], lnL[NTREE] = { 0 }, e = 1e-6, * var = space + NP, logdet, signdet;
    FILE* ftree;
 
    if ((ftree = fopen(com.treef, "r")) == NULL)   zerror("treefile err.");
@@ -198,7 +198,7 @@ int Forestry(FILE* fout, double space[])
             i = ming2(frub, &lnL[itree], lfunG,
                ((com.clock || com.model > HKY85) ? NULL : lfunG_d), x, xb, space, e, np);
             Hessian(np, x, lnL[itree], space, var, lfunG, var + np * np);
-            matinv(var, np, np, &det, var + np * np);
+            matinv(var, np, np, &logdet, &signdet, var + np * np);
          }
          else
             i = Newton(frub, &lnL[itree], lfunG, lfunG_dd, testx, x, var, e, np);
@@ -375,13 +375,13 @@ void TestFunction(FILE* fout, double x[], double space[])
    lfunG_dd(x, &lnL, space, space + np, np);
    printf("\nlnL:%12.8f", lnL);     fprintf(fout, "\nlnL:%12.8f", lnL);
    matout(F0, space, 1, np);        matout(fout, space, 1, np);
-   matout2(F0, space + np, np, np, 8, 3);
-   matout2(fout, space + np, np, np, 8, 3);
+   matout2(F0, space + np, np, np, 8, 3, 0);
+   matout2(fout, space + np, np, np, 8, 3, 0);
    fflush(fout);
    Hessian(np, x, lnL, space, space + np, lfunG, space + np + np * np);
    printf("\nlnL:%12.8f", lnL);     fprintf(fout, "\nlnL:%12.8f", lnL);
-   matout2(F0, space + np, np, np, 8, 3);
-   matout2(fout, space + np, np, np, 8, 3);
+   matout2(F0, space + np, np, np, 8, 3, 0);
+   matout2(fout, space + np, np, np, 8, 3, 0);
 
    exit(0);
 }

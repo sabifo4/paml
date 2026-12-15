@@ -29,6 +29,9 @@ jobs:
         exclude:
             - { os: macos-latest,   compiler: gcc }
             - { os: macos-15-intel, compiler: gcc }
+    # 261215: temporarily added due to servers not being fully operational
+    if: ${{ !cancelled() }}
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository

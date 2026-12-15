@@ -83,6 +83,12 @@ int MultiNomialAlias (int n, int ncat, double F[], int L[], int nobs[]);
 int MultiNomial2 (int n, int ncat, double prob[], int nobs[], double space[]);
 int DiscreteBeta (double freq[], double x[], double p, double q, int K, int UseMedian);
 int DiscreteGamma (double freqK[], double rK[], double alpha, double beta, int K, int UseMedian);
+/* 261208: Add 5 ASRV declarations */
+int ASRV_get_rf   (double freqK[], double rK[], double alpha, double beta, int K, int ASRV_method);
+int ASRV_get_rf_dG(double freqK[], double rK[], double alpha, double beta, int K, int ASRV_method);
+int ASRV_get_rf_GL(double freqK[], double rK[], double alpha, double beta, int K);
+int ASRV_get_rf_GL2(double freqK[], double rK[], double alpha, double beta, int K);
+int ASRV_get_rf_LM(double freqK[], double rK[], double alpha, double beta, int K);
 int AutodGamma (double Mmat[], double freqK[], double rK[], double *rho1, double alfa, double rho, int K);
 
 double QuantileChi2 (double prob, double v);
@@ -227,10 +233,10 @@ int matby (double a[], double b[], double c[], int n,int m,int k);
 int matbytransposed (double a[], double b_transposed[], double c[], int n, int m, int k);
 int matIout (FILE *fout, int x[], int n, int m);
 int matout (FILE *file, double x[], int n, int m);
-int matout2 (FILE *fout, double x[], int n, int m, int wid, int deci);
+int matout2 (FILE *fout, double x[], int n, int m, int wid, int deci, int lower);
 int mattransp1 (double x[], int n);
 int mattransp2 (double x[], double y[], int n, int m);
-int matinv(double x[], int n, int m, double *det, double space[]);
+int matinv(double x[], int n, int m, double* logdet, double* signdet, double space[]);
 int matexp(double A[], int n, int nTaylorTerms, int nSquares, double space[]);
 #ifdef USE_GSL
 int matexpGSL (double A[], int n, double space[]);
@@ -372,7 +378,8 @@ int printGtree(int printBlength);
 enum DataType {BASEseq = 0, CODONseq = 1, AAseq = 2, CODON2AAseq = 3, BINARYseq = 4, BASE5seq = 5};
 enum PrintOptions { PrBranch = 1, PrNodeNum = 2, PrLabel = 4, PrNodeStr = 8, PrAge = 16, PrOmega = 32 };
 
-
+/* 261208: Add ASRV method enum */
+enum ASRV_METHOD { DGmean = 0, DGmedian = 1, GL = 2, LM = 3 };
 /* use mean (0; default) for discrete gamma instead of median (1) */
 #define DGammaUseMedian 0
 
@@ -389,6 +396,6 @@ enum PrintOptions { PrBranch = 1, PrNodeNum = 2, PrLabel = 4, PrNodeStr = 8, PrA
 
 #define PAML_RELEASE      0
 
-#define pamlVerStr "paml version 4.10.10, 29 Jan 2026"
+#define pamlVerStr "paml version 4.11.0, 12 Dec 2026"
 
 #endif
