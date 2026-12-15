@@ -39,6 +39,8 @@ double(*rndSymmetrical)(void);
 extern int noisy, NFunCall;
 extern char BASEs[];
 extern double PjumpOptimum;
+extern int ASRV_method;
+extern char* ASRV_str_opt[], * ASRV_strings[];
 
 int GetOptions(char *ctlf);
 int ReadTreeSeqs(FILE*fout);
@@ -932,7 +934,7 @@ int UseLocus(int locus, int copyconP, int setModel, int setSeqName)
             eigenTN93(com.model, com.kappa, com.kappa, com.pi, &nR, Root, Cijk);
 
          if (com.alpha)
-            DiscreteGamma(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, DGammaUseMedian);
+            ASRV_get_rf(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, ASRV_method);
       }
       /*
             com.NnodeScale = data.NnodeScale[locus];
@@ -1702,7 +1704,7 @@ double InfinitesitesClock(double *FixedDs)
    double tmean, t025, t975, tL, tU;
    char timestr[32];
 
-   matout2(stdout, FixedDs, 1, s - 1 + g - 1, 9, 5);
+   matout2(stdout, FixedDs, 1, s - 1 + g - 1, 9, 5, 0);
    printf("\nRunning MCMC to get %d samples for t0 (root age)\n", mcmc.nsample);
    t = stree.nodes[stree.root].age;
    lnp = lnPDFInfinitesitesClock(t, FixedDs);
@@ -2870,8 +2872,8 @@ double lnptNCgiventC(void)
          ranktc[i] = j;
       }
       if (debug == 1) {
-         matout2(F0, t, 1, n1, 9, 5);
-         matout2(F0, tc, 1, nfossil, 9, 5);
+         matout2(F0, t, 1, n1, 9, 5, 0);
+         matout2(F0, tc, 1, nfossil, 9, 5, 0);
          for (i = 0; i < nfossil; i++)
             printf("%9d", ranktc[i]);
          printf("\n");
@@ -4385,7 +4387,9 @@ int DescriptiveStatisticsSimpleMCMCTREE(FILE *fout, char infile[])
    if ((fFigTree = (FILE*)fopen(FigTreef, "w")) == NULL)
       zerror("FigTree.tre file creation error");
    fprintf(fFigTree, "#NEXUS\nBEGIN TREES;\n\n\tUTREE 1 = ");
-   OutTreeN(fFigTree, 1, PrBranch | PrLabel | PrNodeStr);
+   /* 261208: Remove `PrLabel` so that, when duplication = 1, the "#<id>" labels
+   are not printed in the output "FigTree.tre" file*/
+   OutTreeN(fFigTree, 1, PrBranch | PrNodeStr);
    fprintf(fFigTree, "\n\nEND;\n");
 
    if (tipdate.flag) {

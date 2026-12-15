@@ -1023,7 +1023,7 @@ void Simulate(char* ctlf)
       fillxc(com.pi, 1. / com.ncode, com.ncode);
 
    printf("sum pi = 1 = %.6f:", sum(com.pi, com.ncode));
-   matout2(F0, com.pi, com.ncode / 4, 4, 9, 6);
+   matout2(F0, com.pi, com.ncode / 4, 4, 9, 6, 0);
    if (com.seqtype == CODONseq) {
       fscanf(fin, "%d", &com.icode);   fgets(line, lline, fin);
       printf("genetic code: %d\n", com.icode);

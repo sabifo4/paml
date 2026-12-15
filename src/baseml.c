@@ -17,7 +17,7 @@
 #define NGENE         500
 #define LSPNAME       96
 #define NCODE         5
-#define NCATG         100
+#define NCATG         40
 
 #define spaceming2(n) ((n)*((n)*2+9+2)*sizeof(double))
 
@@ -27,6 +27,9 @@
 */
 extern int noisy, NFunCall, NEigenQ, NPMatUVRoot, *ancestor, GeneticCode[][64];
 extern double Small_Diff, *SeqDistance;
+extern int ASRV_method;
+extern char *ASRV_str_opt[], *ASRV_strings[];
+char* ASRV_np_strings[] = { "none", "equal independent", "free-rate", "equal-Markovian", "Markovian" };
 
 int Forestry(FILE *fout, FILE* ftree);
 void DetailOutput(FILE *fout, double x[], double var[]);
@@ -154,7 +157,7 @@ int main (int argc, char *argv[])
       setvbuf(stdout, NULL, _IONBF, 0);
 
    starttimer();
-   SetSeed(-1, 0);
+   SetSeed(-1, 1);
 
    com.ndata = 1;
    com.cleandata = 0;  noisy = 0;  com.runmode = 0;
@@ -265,9 +268,15 @@ int main (int argc, char *argv[])
          zerror("model || Mgene");
       fprintf(fout, "\nBASEML (in %s)  %s  %s ", pamlVerStr, com.seqf, models[com.model]);
       if (com.clock) fprintf(fout, " %s ", clockstr[com.clock]);
-      if (!com.nparK && com.alpha && com.rho) fprintf(fout, "  Auto-");
-      if (com.alpha) fprintf(fout, "dGamma (ncatG=%d)", com.ncatG);
-      if (com.nalpha > 1) fprintf(fout, "(%d gamma)", com.nalpha);
+      if (com.nparK == 0) {
+         if (com.alpha && com.rho) fprintf(fout, "  Auto-");
+         if (com.alpha) fprintf(fout, "dGamma (ncatG=%d)", com.ncatG);
+         if (com.nalpha > 1) fprintf(fout, "(%d gamma)", com.nalpha);
+         if (com.nalpha <= 1 && com.rho == 0 && com.alpha && ASRV_method)
+            fprintf(fout, "\nASRV model, using algorithm %s\n", ASRV_strings[ASRV_method]);
+      }
+      else
+         fprintf(fout, "\nASRV model: %s\n", ASRV_np_strings[com.nparK]);
       if (com.ngene > 1)
          fprintf(fout, " (%d genes: %s)  ", com.ngene, Mgenestr[com.Mgene]);
       if (com.nhomo > 1)
@@ -417,6 +426,11 @@ int main (int argc, char *argv[])
    fclose(fout);  fclose(frst);   fclose(fpair[0]);
    if (finitials) { fclose(finitials);  finitials = NULL; }
 
+   if (com.nparK)
+      printf("\nASRV model: %s\n", ASRV_np_strings[com.nparK]);
+   else if (com.nalpha <= 1 && com.rho == 0 && com.alpha && ASRV_method)
+      printf("\nASRV model, using algorithm %s\n", ASRV_strings[ASRV_method]);
+
    return (0);
 }
 
@@ -433,7 +447,7 @@ int Forestry(FILE *fout, FILE *ftree)
    int status = 0, inbasemlg = 0, i, j = 0, itree = 0, ntree=1, np, iteration = 1;
    int pauptree = 0, btree = 0, haslength;
    double x[NP], xcom[NP - NBRANCH], lnL, lnL0 = 0, lnLbest = 0, e = 1e-7, nchange = -1;
-   double xb[NP][2], tl = 0, *g = NULL, *H = NULL, det;
+   double xb[NP][2], tl = 0, *g = NULL, *H = NULL, logdet, signdet;
    FILE *finbasemlg = NULL, *frate = NULL;
 
    if (com.ndata_trees_opt <= 1) {
@@ -596,7 +610,7 @@ int Forestry(FILE *fout, FILE *ftree)
             fflush(frst2);
          }
          for (i = 0; i < np*np; i++)  H[i] *= -1;
-         matinv(H, np, np, &det, H + np*np);
+         matinv(H, np, np, &logdet, &signdet, H + np*np);
          fprintf(fout, "SEs for parameters:\n");
          for (i = 0; i < np; i++)
             fprintf(fout, " %8.6f", (H[i*np + i] > 0. ? sqrt(H[i*np + i]) : -1));
@@ -761,7 +775,11 @@ void DetailOutput(FILE *fout, double x[], double var[])
             zerror("out of memory for OldDistributions()");
          OldDistributions(tree.root, AncientFreqs);
       }
-      fputs("\n\n(frequency parameters for branches)  [frequencies at nodes] (see Yang & Roberts 1995 fig 1)\n", fout);
+      if (com.alpha == 0) 
+         fputs("\n\n(frequency parameters for branches)  [frequencies at nodes] (see Yang & Roberts 1995 fig 1)\n", fout);
+      else 
+         fputs("\n\n(frequency parameters for branches)\n", fout);
+
       for (i = 0; i < tree.nnode; i++) {
          fprintf(fout, "Node #%2d  (", i + 1);
          for (j = 0; j < 4; j++) fprintf(fout, " %8.6f ", nodes[i].pi[j]);
@@ -884,7 +902,7 @@ void DetailOutput(FILE *fout, double x[], double var[])
       if (!com.fix_alpha)
          fprintf(fout, "\nalpha (gamma, K=%d) = %8.5f", com.ncatG, (com.alpha = x[k++]));
       if (com.nalpha > 1)
-         DiscreteGamma(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, DGammaUseMedian);
+         ASRV_get_rf(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, ASRV_method);
       fprintf(fout, "\nrate: "); for (i = 0; i < com.ncatG; i++) fprintf(fout, " %8.5f", com.rK[i]);
       fprintf(fout, "\nfreq: "); for (i = 0; i < com.ncatG; i++) fprintf(fout, " %8.5f", com.freqK[i]);
       fprintf(fout, "\n");
@@ -965,7 +983,7 @@ int GetOptions(char* ctlf)
    int ng = -1, markgenes[NGENE], it=1;
 
    com.ndata_trees_opt = 0;
-   com.nalpha = 0;
+   com.nalpha = 0;  ASRV_method = DGmean;
    fctl = zfopen(ctlf, "r");
    if (noisy) printf("Reading options from %s..\n", ctlf);
    for (; ; ) {
@@ -1042,7 +1060,19 @@ int GetOptions(char* ctlf)
                }
                break;
             case (21): com.nalpha = (int)t;      break;
-            case (22): com.ncatG = (int)t;       break;
+            case (22): {
+               sscanf(pline+1, "%d%s", &com.ncatG, str);
+               for (j = 0; j < 4; j++)
+                  if (strstr(ASRV_str_opt[j], str)) {
+                     ASRV_method = j;
+                     break;
+                  }
+               if (j == 4) {
+                  printf("\n%s: Unrecognised dG option found, set to default (dG-mean)...\n", str);
+                  ASRV_method = 0;
+               }
+               break;
+            }
             case (23): com.fix_rho = (int)t;     break;
             case (24): com.rho = t;              break;
             case (25): com.nparK = (int)t;       break;
@@ -1091,6 +1121,13 @@ int GetOptions(char* ctlf)
       if (com.ncatG<2 || com.ncatG>NCATG) zerror("ncatG");
    }
    else if (com.ncatG > 1) com.ncatG = 1;
+   
+   if (com.nparK == 2)
+      ASRV_method = 0;
+   if (com.nparK == 3) {
+      puts("\n\nnparK==3, double stochastic, may not work.  Use nparK=4?\n");
+      getchar();
+   }
 
    if (com.method && (com.clock || com.rho))
    {
@@ -1134,10 +1171,6 @@ int GetOptions(char* ctlf)
    if (com.seqtype == 5 && com.model != REVu)
       zerror("RNA-editing model requires REVu");
 
-   if (com.nparK == 3) {
-      puts("\n\nnparK==3, double stochastic, may not work.  Use nparK=4?\n");
-      getchar();
-   }
    com.fix_omega = 1; com.omega = 0;
    if (com.ndata <= 0) com.ndata = 1;
    if (com.bootstrap && com.ndata != 1) zerror("ndata=1 for bootstrap.");
@@ -1258,15 +1291,14 @@ int GetInitials(double x[], int *fromfile)
 
    if (com.alpha || com.nparK) {
       for (i = 0; i < com.nalpha; i++)
-         x[k++] = com.alpha = 0.01 + com.alpha*(.9 + 0.2*rndu());
+         x[k++] = com.alpha;
 
       if (!com.fix_rho)   x[k++] = com.rho = 0.01 + com.rho*(.8 + 0.4*rndu());
 
       if (com.rho)
          AutodGamma(com.MK, com.freqK, com.rK, &t, com.alpha, com.rho, K);
       else
-         DiscreteGamma(com.freqK, com.rK, com.alpha, com.alpha, K, DGammaUseMedian);
-
+         ASRV_get_rf(com.freqK, com.rK, com.alpha, com.alpha, K, ASRV_method);
       if (com.nparK) {
          xtoy(com.rK, x + k, K - 1);
          k += K - 1;
@@ -1383,7 +1415,7 @@ int SetParameters(double x[])
    if (!com.fix_alpha) {
       com.alpha = x[k++];
       if (com.fix_rho)
-         DiscreteGamma(com.freqK, com.rK, com.alpha, com.alpha, K, DGammaUseMedian);
+         ASRV_get_rf(com.freqK, com.rK, com.alpha, com.alpha, K, ASRV_method);
    }
    if (!com.fix_rho) {
       com.rho = x[k++];
@@ -1449,7 +1481,7 @@ int SetPGene(int igene, int _pi, int _UVRoot, int _alpha, double x[])
    }
    if (_alpha) {
       com.alpha = xcom[com.nrgene + com.nrate + com.npi + igene]; /* check?? */
-      DiscreteGamma(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, DGammaUseMedian);
+      ASRV_get_rf(com.freqK, com.rK, com.alpha, com.alpha, com.ncatG, ASRV_method);
    }
    return(0);
 }

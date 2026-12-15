@@ -250,8 +250,8 @@ double lfunAlpha_YK96(double x)
    int k, ir, b = tree.nbranch, n = com.ncode;
    double lnL = 0, prob, a = x, t = MuChange, p;
    double freqK[NCATG], rK[NCATG];
-
-   DiscreteGamma(freqK, rK, a, a, com.ncatG, 0);
+   
+   ASRV_get_rf(freqK, rK, a, a, com.ncatG, 0);
    for (k = 0; k < maxchange + 1; k++) {
       if (NSiteChange[k] == 0) continue;
       for (ir = 0, prob = 0; ir < com.ncatG; ir++) {
@@ -365,7 +365,7 @@ int PatternMP(FILE *fout, double Ft[])
    /* pattern Q from average F(t) */
    fprintf(fout, "\nF(t)");
    xtoy(Ft + tree.nbranch*n*n, Q, n*n);
-   matout2(fout, Q, n, n, 12, 2);
+   matout2(fout, Q, n, n, 12, 2, 0);
    DistanceREV(Q, n, 0, Root, U, V, pi, space, &j);
    if (noisy >= 3 && j == -1) { puts("F(t) modified in DistanceREV"); }
 
