@@ -24,11 +24,11 @@ NDATA_CTL = "mcmctree_test-ndata.ctl"
 ## [[ AMINO-ACID DATA + APPROXIMATE LIKELIHOOD CALCULATION (in.BV) ]] ##
 
 def test_amino_acid_with_inBV(run_paml, program_inputs):
-    """seqtype=2 (AA data) + usedata=2 (enable approximate
-    likelihood calculation using in.BV).
+    """Settings where "seqtype=2" + "usedata=2" enable approximate
+    likelihood calculation for AA data with in.BV).
 
-    Tests that both amino-acid data can be used and that the bl,
-    g, and H from the "in.BV" file are read. 
+    Tests that AA data can be read properly and that the bl,
+    g, and H extracted from the "in.BV" file are read and used.
     Check that 7 tips -> 6 internal node ages (t_n8..t_n13).
     """
     workdir = program_inputs("mcmctree")
@@ -41,7 +41,7 @@ def test_amino_acid_with_inBV(run_paml, program_inputs):
 
     df = load_mcmc_file(workdir / "mcmc_aa.txt")
     assert len(df) >= 50, f"expected >= 50 samples, got {len(df)}"
-    assert np.isfinite(df["lnL"]).all(), "mcmc.txt contains non-finite lnL"
+    assert np.isfinite(df["lnL"]).all(), "\"mcmc.txt\" contains non-finite lnL"
     assert sum(c.startswith("t_n") for c in df.columns) == 6, \
         f"expected 6 node-age columns, got {[c for c in df.columns if c.startswith('t_n')]}"
 
@@ -59,11 +59,11 @@ def test_multilocus_ndata3(run_paml, program_inputs):
 
     out_text = (workdir / "out_nd.txt").read_text()
     loci = re.findall(r"\*\*\*\s*Locus\s+\d+\s*\*\*\*", out_text)
-    assert len(loci) == 3, f"expected 3 loci announced in out.txt, found {len(loci)}"
+    assert len(loci) == 3, f"expected 3 loci announced in \"out.txt\", found {len(loci)}"
 
     df = load_mcmc_file(workdir / "mcmc_nd.txt")
     assert len(df) >= 50, f"expected >= 50 samples, got {len(df)}"
-    assert np.isfinite(df["lnL"]).all(), "mcmc.txt contains non-finite lnL"
+    assert np.isfinite(df["lnL"]).all(), "\"mcmc.txt\" contains non-finite lnL"
     assert sum(c.startswith("t_n") for c in df.columns) == 6, \
         f"expected 6 node-age columns, got {[c for c in df.columns if c.startswith('t_n')]}"
 
@@ -71,25 +71,26 @@ def test_multilocus_ndata3(run_paml, program_inputs):
 def test_multilocus_ndata_per_locus_rates(run_paml, program_inputs):
     """A multi-partition run reads every locus and estimates one rate per locus.
 
-    The ndata > 1 / multi-partition machinery has had several historical bugs
-    (e.g. 4.10.1 reworked how ndata reads its tree blocks). With `ndata = 3`
-    and `clock = 2`, each locus must be read and mcmc.txt must contain one
+    There have been bugs reported when "ndata > 1"
+    (e.g. 4.10.1 reworked how "ndata" reads its tree blocks). With "ndata = 3"
+    and "clock = 2", each locus must be read and "mcmc.txt" must contain one
     `mu<i>` column per locus.
     """
-    ndata = 3  # matches mcmctree_test-ndata.ctl
+    ndata = 3  # setting matches "mcmctree_test-ndata.ctl"
     workdir = program_inputs("mcmctree")
     workdir, result = run_mcmctree(
         run_paml, workdir, overrides=QUICK_SETTINGS, ctl=NDATA_CTL, timeout=600
     )
     assert result.returncode == 0, f"ndata run failed:\n{result.stdout[-2000:]}"
 
-    # every locus was actually read (not the first one re-used N times)
+    # Check that every locus is read (i.e., do not re-read the first locus N times
+    # as previous bugs reported
     loci_seen = len(re.findall(r"\*\*\* Locus \d+ \*\*\*", result.stdout))
     assert loci_seen == ndata, f"expected {ndata} loci read, saw {loci_seen}"
 
-    # one rate column per locus in the posterior sample
+    # There must be one rate column per locus in the posterior sample
     df = load_mcmc(workdir, NDATA_CTL)
     for i in range(1, ndata + 1):
         assert f"mu{i}" in df.columns, f"missing per-locus rate column mu{i}: {list(df.columns)}"
-    # and they are genuinely distinct columns (not aliased)
+    # The rate values should not be the same in different partitions
     assert df["mu1"].to_list() != df["mu2"].to_list(), "mu1 and mu2 are identical (per-locus rates not separated)"
