@@ -8,7 +8,7 @@ from pathlib import Path
 ## [[ SET GLOBAL PATHS ]] ##
 
 # Set working directory
-REPO_ROOT = Path.cwd().resolve().parent 
+REPO_ROOT = Path(__file__).resolve().parent.parent
 BIN_DIR = REPO_ROOT/"bin"
 TEST_DIR = REPO_ROOT/"test/inputs"
 
