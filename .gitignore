@@ -1,6 +1,6 @@
 vc/
 *~
-
+.vscode
 
 # Prerequisites
 *.d
@@ -57,3 +57,8 @@ dkms.conf
 
 # bin directory
 bin
+
+# Test cache
+test/__pycache__
+test/.pytest_cache
+test/README.md
