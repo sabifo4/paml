@@ -62,3 +62,4 @@ bin
 test/__pycache__
 test/.pytest_cache
 test/README.md
+test/main/__pycache__
