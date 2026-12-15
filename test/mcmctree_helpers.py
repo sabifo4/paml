@@ -110,3 +110,15 @@ def parse_out_deterministic(out_path) -> dict:
     if (m := re.search(r"^\s*\d+\s+(\d+)\s+P\s*$", text, re.MULTILINE)):
         out["n_patterns"] = int(m.group(1))
     return out
+
+def parse_mcmc_summary(out_path) -> dict:
+    """{param: {'mean': float, 'ci': (lo, hi)}} from out.txt's posterior-summary table.
+    Reads mean + 95% equal-tail CI for t_n*, mu, sigma2, lnL."""
+    import re
+    pat = re.compile(r"^\s*(t_n\d+|mu|sigma2|lnL)\s+(-?\d+\.\d+)\s+\(\s*(-?\d+\.\d+),\s*(-?\d+\.\d+)\)")
+    rows = {}
+    for line in Path(out_path).read_text().splitlines():
+        if (m := pat.match(line)):
+            rows[m.group(1)] = {"mean": float(m.group(2)),
+                                "ci": (float(m.group(3)), float(m.group(4)))}
+    return rows
